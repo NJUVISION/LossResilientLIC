@@ -14,7 +14,7 @@ For progressive decoding, use [LRLICWProg_GE_q3](https://github.com/NJUVISION/Lo
 
 ## Kodak results
 
-We compare the reported averages for **Ours** at the highest bitrate in [Table 1](https://arxiv.org/pdf/2501.11263v1#page=5) with example results from `LRLICWoProg_GE_q3` on 24 Kodak images under uniform packet loss (900-byte packet budget).
+To check how closely our retrained model reproduces the results in our paper, we evaluated `LRLICWoProg_GE_q3` using the reorganized codebase. The table compares this run on 24 Kodak images with the averages reported for **Ours** at the highest bitrate in [Table 1](https://arxiv.org/pdf/2501.11263v1#page=5). Both evaluations use uniform packet loss and a 900-byte packet budget.
 
 | Packet loss | Paper | `LRLICWoProg_GE_q3` |
 |---:|---:|---:|
