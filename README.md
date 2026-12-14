@@ -12,6 +12,16 @@ For progressive decoding, use [LRLICWProg_GE_q3](https://github.com/NJUVISION/Lo
 
 [Model zoo](docs/models.md) · [Download all 12 models](https://github.com/NJUVISION/LossResilientLIC/releases/download/v1.0.0/LossResilientLIC-All.tar.gz) · [Training and evaluation](docs/reproduction.md)
 
+## Kodak results
+
+We compare `LRLICWoProg_GE_q3` with the highest-rate **Ours** results in [Table 1 of our paper](https://arxiv.org/pdf/2501.11263v1#page=5). Each trial averages RGB PSNR over 24 Kodak images under uniform packet loss with a 900-byte packet budget.
+
+| Packet loss | Paper (10-trial mean) | `LRLICWoProg_GE_q3` (1 trial) |
+|---:|---:|---:|
+| 5%  | 29.561 dB at 0.338 bpp | 29.594 dB at 0.342 bpp |
+| 10% | 28.801 dB at 0.342 bpp | 29.264 dB at 0.342 bpp |
+| 20% | 27.966 dB at 0.346 bpp | 28.046 dB at 0.342 bpp |
+
 ## Quick start
 
 We use Python 3.11, PyTorch 2.6.0 and CompressAI 1.2.8. Inference runs on CPU or CUDA.
