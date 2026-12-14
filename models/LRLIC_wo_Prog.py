@@ -23,17 +23,12 @@ from .base import (
 from .utils import conv, deconv
 import random
 from sim2net.packet_loss.gilbert_elliott import GilbertElliott
-from utils import get_config
 from scipy.optimize import curve_fit
 dataset_total_packet = 0
-batch_test_config_path = "codec_config.yaml"
-config = get_config(batch_test_config_path )
-print(f"config from {batch_test_config_path} ", __file__)
-
-with open(config["channel"], 'r') as f:
-    gilbert_channel = f.read()
-    gilbert_channel = eval(gilbert_channel)
+# No simulated loss until the caller supplies a trace.
+gilbert_channel = None
 packet_offset = 0
+
 def exp_decay(x, a, b, c):
     return a * np.exp(-b * x) + c
 
@@ -42,24 +37,18 @@ def Gilbert_Elliott_Channel_Zeroing(p, tensor):
         [0.378563411896744, 0.883314627759071, 0.810000000000000, 0.938571428571429],
     ]  # 10 %
     prhk = random.choice(prhks)
-    tensor_copy = tensor.clone()
     channel = tensor.shape[0]
-    mask = torch.ones(channel, device=tensor.device)
     ge = GilbertElliott(prhk)
 
     if p != 1:
         keeping_channel = int(channel * p) + 1
-        for i in range(keeping_channel):
-            pl = int(ge.packet_loss())
-            if pl == 1:
-                mask[i] = 0
-                tensor_copy[i, :, :] = 0
+        mask_list = [0.0 if int(ge.packet_loss()) == 1 else 1.0 for _ in range(keeping_channel)]
+        if keeping_channel < channel:
+            mask_list.extend([1.0] * (channel - keeping_channel))
     else:
-        for i in range(channel):
-            pl = int(ge.packet_loss())
-            if pl == 1:
-                mask[i] = 0
-                tensor_copy[i, :, :] = 0
+        mask_list = [0.0 if int(ge.packet_loss()) == 1 else 1.0 for _ in range(channel)]
+    mask = torch.tensor(mask_list, dtype=tensor.dtype, device=tensor.device)
+    tensor_copy = tensor * mask.view(-1, 1, 1)
     return tensor_copy, mask.float()
 
 
@@ -175,6 +164,7 @@ class LRLICWoProg(ScaleHyperprior):
         self.p_latent = None
 
         self.loss_packet = config['loss_packet']
+        self.packet_method = config.get('packet_method', 'uniform')
 
         self.g_conv_s = nn.Sequential(
             conv(M , 64, stride=1, kernel_size=3),
@@ -260,10 +250,9 @@ class LRLICWoProg(ScaleHyperprior):
         return temp_data
 
     def drop_zeros_likelihood(self, likelihood, replace):
-        temp_data = likelihood.clone()
         temp_data = torch.where(
             replace == 0.0,
-            torch.cuda.FloatTensor([1.0])[0],
+            torch.ones_like(likelihood),
             likelihood,
         )
         return temp_data
@@ -321,19 +310,12 @@ class LRLICWoProg(ScaleHyperprior):
 
 
 
-    def forward(self, x):
+    def forward(self, x, force_no_loss=False):
         y = self.g_a(x)
-        # 重排列y
-        y_copy = y.clone()
-        y_chunk = y_copy.chunk(self.M // 4, dim=1)
-        chanel_p = 0
-        for t_y in y_chunk:
-            t_swaped = swap_element(t_y)
-            y[:, chanel_p:chanel_p + 4, :, :] = t_swaped
-            chanel_p += 4
+        # Fast bitwise-exact vectorized Spatial-Channel Rearrangement (SCR)
+        y = fast_swap_all(y)
 
         z = self.h_a(y)
-
 
         self.progressiveness = False
         if self.progressiveness:
@@ -345,35 +327,26 @@ class LRLICWoProg(ScaleHyperprior):
         scales_hat, means_hat = gaussian_params.chunk(2, 1)
         y_hat, y_likelihoods = self.gaussian_conditional(y, scales_hat, means=means_hat)
 
-
         if self.progressiveness:
             y_likelihoods = self.drop_zeros_likelihood(y_likelihoods, y)
             z_likelihoods = self.drop_zeros_likelihood(z_likelihoods, z)
 
-
         if self.loss_packet:
-            y_hat_random_zero = torch.zeros_like(y_hat)
-            batch_mask = torch.ones(y_hat.shape[0], y_hat.shape[1]).to(y_hat.device)
-            for i in range(y_hat.shape[0]):
-                y_hat_random_zero[i, :, :, :], mask = self.random_channel_zeroing_prog(1, y_hat[i, :, :, :])
-                # y_hat_random_zero[i, :, :, :], mask = Gilbert_Elliott_Channel_Zeroing(1, y_hat[i, :, :, :])
-                # y_hat_random_zero[i, :, :, :], mask = self.random_channel_meaning_prog(1, y_hat[i, :, :, :], means_hat[i, :, :, :])
-                batch_mask[i, :] = mask
-            batch_mask = batch_mask.unsqueeze(2).unsqueeze(3).expand(y_hat.shape[0], y_hat.shape[1], y_hat.shape[2], y_hat.shape[3]).clone()
-            batch_mask_copy = batch_mask.clone()
-            batch_mask_chunk = batch_mask_copy.chunk(self.M // 4, dim=1)
-            chanel_p = 0
-            for t_mask in batch_mask_chunk:
-                t_inv_mask = inv_swap_element(t_mask)
-                batch_mask[:, chanel_p:chanel_p + 4, :, :] = t_inv_mask
-                chanel_p += 4
-            y_hat_random_zero_copy = y_hat_random_zero.clone()
-            y_hat_zero_chunk = y_hat_random_zero_copy.chunk(self.M // 4, dim=1)
-            chanel_p = 0
-            for t_swaped in y_hat_zero_chunk:
-                t_inv_swaped = inv_swap_element(t_swaped)
-                y_hat_random_zero[:, chanel_p:chanel_p + 4, :, :] = t_inv_swaped
-                chanel_p += 4
+            if force_no_loss:
+                y_hat_random_zero = y_hat
+                batch_mask = torch.ones(y_hat.shape[0], y_hat.shape[1], device=y_hat.device)
+            else:
+                y_hat_random_zero = torch.zeros_like(y_hat)
+                batch_mask = torch.ones(y_hat.shape[0], y_hat.shape[1], device=y_hat.device)
+                for i in range(y_hat.shape[0]):
+                    if self.packet_method == "gilbert":
+                        y_hat_random_zero[i, :, :, :], mask = Gilbert_Elliott_Channel_Zeroing(1, y_hat[i, :, :, :])
+                    else:
+                        y_hat_random_zero[i, :, :, :], mask = self.random_channel_zeroing_prog(1, y_hat[i, :, :, :])
+                    batch_mask[i, :] = mask
+            batch_mask = batch_mask.unsqueeze(2).unsqueeze(3).expand_as(y_hat).contiguous()
+            batch_mask = fast_swap_all(batch_mask)
+            y_hat_random_zero = fast_swap_all(y_hat_random_zero)
 
             conv_batch_mask = self.g_conv_s(batch_mask)
             mask_and_y_hat = torch.cat((y_hat_random_zero, conv_batch_mask), 1)
@@ -483,7 +456,8 @@ class LRLICWoProg(ScaleHyperprior):
         y_fit = []
         for i in range(y.shape[1]):
             ith_channel_string_length = len(self.gaussian_conditional.compress(y[:, i, :, :], index[:, i, :, :], means=means[:, i, :, :])[0])
-            assert ith_channel_string_length <= max_packet_length - 4
+            if ith_channel_string_length > max_packet_length - 4:
+                raise ValueError("Channel exceeds the packet budget; increase max_packet_length")
             y_fit.append(ith_channel_string_length)
         return np.array(y_fit, dtype=np.int32)
 
@@ -502,7 +476,6 @@ class LRLICWoProg(ScaleHyperprior):
                 current_packet_length = channel_lengths[i]
             if i == list_len - 1:
                 packet_channel_combination.append(channel_combination)
-        print(len(packet_channel_combination), "estimate packet")
         global dataset_total_packet
         dataset_total_packet += len(packet_channel_combination)
         return packet_channel_combination
@@ -525,7 +498,9 @@ class LRLICWoProg(ScaleHyperprior):
             self.gaussian_conditional.compress(y[:, start_channel:start_channel + count_channel, :, :],
                                                indexes[:, start_channel:start_channel + count_channel, :, :],
                                                means=means_hat[:, start_channel:start_channel + count_channel, :, :])[0]
-            while (len(temp_packet_string) > max_packet_length - 4):
+            while len(temp_packet_string) > max_packet_length - 4:
+                if count_channel == 1:
+                    raise ValueError("Single channel exceeds the packet budget; increase max_packet_length")
                 count_channel = math.ceil(count_channel / 2)
                 packet_channel_combination.insert(idx + 1, one_packet_channel[count_channel:])
                 one_packet_channel = one_packet_channel[:count_channel]
@@ -542,19 +517,11 @@ class LRLICWoProg(ScaleHyperprior):
             one_packet_string += temp_packet_string
             packets.append([one_packet_string])
 
-        print(len(packets), "True packets")
         return packets
 
     def compress_packets(self, x, max_packet_length, quality):
         y = self.g_a(x)
-        # y 重排列
-        y_copy = y.clone()
-        y_chunk = y_copy.chunk(self.M // 4, dim=1)
-        chanel_p = 0
-        for t_y in y_chunk:
-            t_swaped = swap_element(t_y)
-            y[:, chanel_p:chanel_p + 4, :, :] = t_swaped
-            chanel_p += 4
+        y = fast_swap_all(y)
 
         z = self.h_a(y)
 
@@ -562,14 +529,6 @@ class LRLICWoProg(ScaleHyperprior):
         z_hat = self.entropy_bottleneck.decompress(z_strings, z.size()[-2:])
         gaussian_params = self.h_s(z_hat)
         scales_hat, means_hat = gaussian_params.chunk(2, 1)
-
-        mean_scales_hat = scales_hat.mean(dim=(2, 3))
-        std_y_hat = y.std(dim=(2, 3))
-        sorted_indices = torch.argsort(mean_scales_hat, dim=1, descending=True)
-        print(sorted_indices)
-        print(torch.argsort(std_y_hat, dim=1, descending=True))
-
-
 
         indexes = self.gaussian_conditional.build_indexes(scales_hat)
         channel_lengths = self.get_template_channel_bytes(y, indexes, means_hat, quality, max_packet_length)
@@ -595,7 +554,7 @@ class LRLICWoProg(ScaleHyperprior):
                 start_channel = int.from_bytes(one_packet[0:1], byteorder='big')
                 count_channel = int.from_bytes(one_packet[1:2], byteorder='big')
                 one_packet = one_packet[2:]
-                if gilbert_channel[packet_offset] != 1:
+                if gilbert_channel is None or gilbert_channel[packet_offset] != 1:
                     channel_data = self.gaussian_conditional.decompress([one_packet],
                                                                         indexes[:, start_channel:start_channel+count_channel , :, :],
                                                                             means=means_hat[:, start_channel:start_channel+count_channel, :, :])
@@ -620,27 +579,23 @@ class LRLICWoProg(ScaleHyperprior):
                 packet_offset += 1
 
         batch_mask[:, start_channel + count_channel:] = 1
-        batch_mask = batch_mask.unsqueeze(2).unsqueeze(3).expand(y_hat.shape).clone()
-        batch_mask_copy = batch_mask.clone()
-        batch_mask_chunk = batch_mask_copy.chunk(self.M // 4, dim=1)
-        chanel_p = 0
-        for t_mask in batch_mask_chunk:
-            t_inv_mask = inv_swap_element(t_mask)
-            batch_mask[:, chanel_p:chanel_p + 4, :, :] = t_inv_mask
-            chanel_p += 4
-
-        y_hat_random_zero_copy = y_hat.clone()
-        y_hat_zero_chunk = y_hat_random_zero_copy.chunk(self.M // 4, dim=1)
-        chanel_p = 0
-        for t_swaped in y_hat_zero_chunk:
-            t_inv_swaped = inv_swap_element(t_swaped)
-            y_hat[:, chanel_p:chanel_p + 4, :, :] = t_inv_swaped
-            chanel_p += 4
+        batch_mask = batch_mask.unsqueeze(2).unsqueeze(3).expand_as(y_hat).contiguous()
+        batch_mask = fast_swap_all(batch_mask)
+        y_hat = fast_swap_all(y_hat)
         conv_batch_mask = self.g_conv_s(batch_mask)
         mask_and_y_hat = torch.cat((y_hat, conv_batch_mask), 1)
         mask_guidance_y = self.g_mask_s(mask_and_y_hat)
         x_hat = self.g_s(mask_guidance_y).clamp_(0, 1)
         return {"x_hat": x_hat}
+
+def fast_swap_all(x):
+    """Bitwise-exact vectorized SCR / InvSCR across all 4-channel groups (involution)."""
+    B, C, H, W = x.shape
+    return (
+        x.view(B, C // 4, 2, 2, H // 2, 2, W // 2, 2)
+         .permute(0, 1, 5, 7, 4, 2, 6, 3)
+         .reshape(B, C, H, W)
+    )
 
 def swap_element(tensor):
     tensor_return = tensor.clone()

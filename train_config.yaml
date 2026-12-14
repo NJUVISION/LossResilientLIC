@@ -4,13 +4,13 @@ metric: mse
 cuda: True
 learning_rate: 0.0001
 aux_learning_rate: 0.001
-clip_max_norm: 1 # raw 1
-#lmbda: 0.0018 # quality 1
-#lmbda: 0.0035 # quality 2
-lmbda: 0.0067 # 3
+lr_factor: 0.5
+lr_patience: 15
+min_lr: 0.00001
+clip_max_norm: 1
+lmbda: 0.0067 # quality 3
 lambda_min: 0.0010
 lambda_max: 0.0035
-
 
 model: LRLICWoProg
 
@@ -18,25 +18,21 @@ progressiveness: False
 progressiveness_range: [0, 1.0]
 
 loss_packet: True
-#packet_method: gilbert
-
+packet_method: gilbert
 
 # data options
-trainset: /workspace/shared/flicker
-batchsize: 8
+trainset: ./data/Flicker2W
+kodak_dir: ./data/Kodak
+batchsize: 16
 batchsize_test: 1
 patchsize: 256
-worker_num: 8
+worker_num: 6
 epochs: 200
-save_path: ./allnop_model/checkpoint/test_release_q3.pth.tar
-best_save_path: ./allnop_model/test_release_q3_best.pth.tar
+save_path: ./checkpoints/LRLICWoProg_GE_q3/checkpoint.pth.tar
+best_save_path: ./checkpoints/LRLICWoProg_GE_q3/best.pth.tar
+tb_log_dir: ./runs/LRLICWoProg_GE_q3
 checkpoint: False
 save: True
 
 N: 128
 M: 192
-
-
-
-
-

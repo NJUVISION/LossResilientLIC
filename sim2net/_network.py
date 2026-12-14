@@ -106,7 +106,7 @@ class Network(object):
             for key in Network.__ENVIRONMENT:
                 if environment[key] is None:
                     raise KeyError(key)
-        except KeyError, err:
+        except KeyError as err:
             self.__logger.critical('No settings given for "%s" parameter!'
                                    % err)
             raise

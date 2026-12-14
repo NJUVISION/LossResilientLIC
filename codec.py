@@ -1,294 +1,114 @@
-import os
-os.environ['CUDA_VISIBLE_DEVICES'] = '3'
+"""Packetized single-image example. Only decode trusted local bitstreams."""
 import argparse
-import struct
-import sys
-import time
-
-
+from io import BytesIO
 from pathlib import Path
-
-import torch
-import torch.nn.functional as F
-
-from PIL import Image
-from torchvision.transforms import ToPILImage, ToTensor
+import struct
 
 import compressai
-
-from ckpts import models
-from utils import get_config
-import numpy as np
-import math
-
-
-
-def BoolConvert(a):
-    b = [False, True]
-    return b[int(a)]
-
-
-def Average(lst):
-    return sum(lst) / len(lst)
-
-
-def inverse_dict(d):
-    # We assume dict values are unique...
-    assert len(d.keys()) == len(set(d.keys()))
-    return {v: k for k, v in d.items()}
-
-
-def filesize(filepath: str) -> int:
-    if not Path(filepath).is_file():
-        raise ValueError(f'Invalid file "{filepath}".')
-    return Path(filepath).stat().st_size
-
-
-def load_image(filepath: str) -> Image.Image:
-    return Image.open(filepath).convert("RGB")
-
-
-def img2torch(img: Image.Image) -> torch.Tensor:
-    return ToTensor()(img).unsqueeze(0)
-
-
-def torch2img(x: torch.Tensor) -> Image.Image:
-    return ToPILImage()(x.clamp_(0, 1).squeeze())
-
-
-def write_uints(fd, values, fmt=">{:d}I"):
-    fd.write(struct.pack(fmt.format(len(values)), *values))
-    return len(values) * 4
-
-
-def write_uchars(fd, values, fmt=">{:d}B"):
-    fd.write(struct.pack(fmt.format(len(values)), *values))
-    return len(values) * 1
-
-
-def read_uints(fd, n, fmt=">{:d}I"):
-    sz = struct.calcsize("I")
-    return struct.unpack(fmt.format(n), fd.read(n * sz))
-
-
-def read_uchars(fd, n, fmt=">{:d}B"):
-    sz = struct.calcsize("B")
-    return struct.unpack(fmt.format(n), fd.read(n * sz))
-
-
-def write_bytes(fd, values, fmt=">{:d}s"):
-    if len(values) == 0:
-        return
-    fd.write(struct.pack(fmt.format(len(values)), values))
-    return len(values) * 1
-
-
-def read_bytes(fd, n, fmt=">{:d}s"):
-    sz = struct.calcsize("s")
-    return struct.unpack(fmt.format(n), fd.read(n * sz))[0]
-
-
-def get_header(model_name, metric, quality):
-    """Format header information:
-    - 1 byte for model id
-    - 4 bits for metric
-    - 4 bits for quality param
-    """
-    metric = metric_ids[metric]
-    code = (metric << 4) | (quality - 1 & 0x0F)
-    return model_ids[model_name], code
-
-
-def parse_header(header):
-    """Read header information from 2 bytes:
-    - 1 byte for model id
-    - 4 bits for metric
-    - 4 bits for quality param
-    """
-    model_id, code = header
-    quality = (code & 0x0F) + 1
-    metric = code >> 4
-    return (
-        inverse_dict(model_ids)[model_id],
-        inverse_dict(metric_ids)[metric],
-        quality,
-    )
-
-
-def read_body(fd):
-    lstrings = []
-    shape = read_uints(fd, 2)
-    n_strings = read_uints(fd, 1)[0]
-    for _ in range(n_strings):
-        s = read_bytes(fd, read_uints(fd, 1)[0])
-        lstrings.append([s])
-
-    return lstrings, shape
-
-
-def write_body(fd, shape, out_strings):
-    bytes_cnt = 0
-    bytes_cnt = write_uints(fd, (shape[0], shape[1], len(out_strings)))
-    for s in out_strings:
-        bytes_cnt += write_uints(fd, (len(s[0]),))
-        bytes_cnt += write_bytes(fd, s[0])
-    return bytes_cnt
-
-
-def pad(x, p=2 ** 6):
-    h, w = x.size(2), x.size(3)
-    H = (h + p - 1) // p * p
-    W = (w + p - 1) // p * p
-    padding_left = (W - w) // 2
-    padding_right = W - w - padding_left
-    padding_top = (H - h) // 2
-    padding_bottom = H - h - padding_top
-    return F.pad(
-        x,
-        (padding_left, padding_right, padding_top, padding_bottom),
-        mode="constant",
-        value=0,
-    )
-
-
-def crop(x, size):
-    H, W = x.size(2), x.size(3)
-    h, w = size
-    padding_left = (W - w) // 2
-    padding_right = W - w - padding_left
-    padding_top = (H - h) // 2
-    padding_bottom = H - h - padding_top
-    return F.pad(
-        x,
-        (-padding_left, -padding_right, -padding_top, -padding_bottom),
-        mode="constant",
-        value=0,
-    )
-
-
-def _encode(image, model, metric, quality, coder, output, p_hyper, p_latent):
-    compressai.set_entropy_coder(coder)
-    enc_start = time.time()
-
-    img = load_image(image)
-    start = time.time()
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    net = models[model](quality=quality, metric=metric, pretrained=True).to(device).eval()
-    print("p_latent", p_latent, " p_hyper", p_hyper)
-    net.set_progressive_level(p_hyper=p_hyper, p = p_latent)
-    load_time = time.time() - start
-
-    x = img2torch(img)
-    h, w = x.size(2), x.size(3)
-    p = 256  # maximum 6 strides of 2, and window size 4 for the smallest latent fmap: 4*2^6=256
-    x = pad(x, p)
-
-    x = x.to(device)
-    with torch.no_grad():
-        out = net.compress(x)
-
-    shape = out["shape"]
-    header = get_header(model, metric, quality)
-
-    with Path(output).open("wb") as f:
-        write_uchars(f, header)
-        # write original image size
-        write_uints(f, (h, w))
-        # write shape and number of encoded latents
-        write_body(f, shape, out["strings"])
-
-    enc_time = time.time() - enc_start
-    size = filesize(output)
-    bpp = float(size) * 8 / (img.size[0] * img.size[1])
-    print(
-        f"{bpp:.3f} bpp |"
-        f" Encoded in {enc_time:.2f}s (model loading: {load_time:.2f}s)"
-    )
-
-
-def _decode(inputpath, coder, show, output=None):
-    compressai.set_entropy_coder(coder)
-
-    with Path(inputpath).open("rb") as f:
-        model, metric, quality = parse_header(read_uchars(f, 2))
-        original_size = read_uints(f, 2)
-        strings, shape = read_body(f)
-
-    print(f"Model: {model:s}, metric: {metric:s}, quality: {quality:d}")
-
-    # net = models[model](quality=quality, metric=metric, pretrained=True).eval()
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    net = models[model](quality=quality, metric=metric, pretrained=True).to(device).eval()
-    torch.cuda.synchronize()
-    start = time.time()
-    # for decode_times in range(100):
-    with torch.no_grad():
-        out = net.decompress(strings, shape)
-        x_hat = crop(out["x_hat"], original_size)
-        img = torch2img(x_hat)
-    torch.cuda.synchronize()
-    end = time.time()
-    dec_time = end - start
-    print(f"Decoded in {dec_time:.2f}s")
-
-    if show:
-        show_image(img)
-    if output is not None:
-        img.save(output)
-
-
-def show_image(img: Image.Image):
-    from matplotlib import pyplot as plt
-
-    fig, ax = plt.subplots()
-    ax.axis("off")
-    ax.title.set_text("Decoded image")
-    ax.imshow(img)
-    fig.tight_layout()
-    plt.show()
-
-
-def encode(config):
-    if not config['output']:
-        output = Path(Path(config['image']).resolve().name).with_suffix(".bin")
-    config['coder'] = compressai.available_entropy_coders()[0]
-    _encode(config['image'], config['model'], config['metric'], config['quality'], config['coder'],config['output'], config['p_hyper'], config['p_latent'])
-
-
-def decode(config):
-    _decode(config['bin_input'], compressai.available_entropy_coders()[0], config['show'], config['decode_output'])
-
-
-def parse_args(argv):
-    parser = argparse.ArgumentParser(description="")
-    parser.add_argument("--command", choices=["encode", "decode"],default="encode")
-    args = parser.parse_args(argv)
-    return args
-
-
-def main(argv):
-    config = get_config(argv[0])
+from PIL import Image
+import torch
+from torchvision.transforms import ToPILImage, ToTensor
+
+from checkpoints import CATALOG, DEFAULT, spec
+from ckpts import load_model
+from eval_paper import (compute_psnr_pil, crop, lrlic_w_mod, lrlic_wo_mod, pad,
+                        safe_compress_packets, serialized_bitstream_bytes)
+
+
+def pack(name, size, shape, packets):
+    model, method, level = spec(name)
+    header = (4 if model == 'LRLICWProg' else 2, level - 1 + 3 * (method == 'GE'))
+    data = bytearray(struct.pack('>2B5I', *header, *size, *shape, len(packets)))
+    for payload, in packets:
+        data.extend(struct.pack('>I', len(payload)))
+        data.extend(payload)
+    return bytes(data)
+
+
+def unpack(data):
+    stream = BytesIO(data)
+    arch, code, h, w, zh, zw, count = struct.unpack('>2B5I', stream.read(22))
+    if arch not in (2, 4) or code >= 6 or not 2 <= count <= 193:
+        raise ValueError('Invalid LRLIC header')
+    if not h or not w or (zh, zw) != (4*((h+255)//256), 4*((w+255)//256)):
+        raise ValueError('Invalid image shape')
+    model = 'LRLICWProg' if arch == 4 else 'LRLICWoProg'
+    method = 'GE' if code >= 3 else 'U'
+    packets = []
+    for _ in range(count):
+        length, = struct.unpack('>I', stream.read(4))
+        payload = stream.read(length)
+        if not length or len(payload) != length:
+            raise ValueError('Truncated packet')
+        packets.append([payload])
+    if stream.read(1):
+        raise ValueError('Trailing bytes')
+    return f'{model}_{method}_q{code%3+1}', (h, w), (zh, zw), packets
+
+
+def module_for(name):
+    return lrlic_w_mod if spec(name)[0] == 'LRLICWProg' else lrlic_wo_mod
+
+
+@torch.no_grad()
+def encode(net, name, image, budget=900):
+    x = ToTensor()(image).unsqueeze(0).to(next(net.parameters()).device)
+    out = safe_compress_packets(net, pad(x), budget, spec(name)[2], module_for(name))
+    return pack(name, x.shape[-2:], out['shape'], out['packets'])
+
+
+@torch.no_grad()
+def decode(net, name, size, shape, packets, drops=()):
+    mod = module_for(name)
+    mod.packet_offset = 0
+    mod.gilbert_channel = [int(i in drops) for i in range(1, len(packets))]
+    net.loss_packet = bool(drops)
+    out = net.decompress_packets(list(packets), shape)
+    rec = crop(out['x_hat'], size).clamp(0, 1)
+    if not torch.isfinite(rec).all():
+        raise ValueError('Non-finite reconstruction')
+    return ToPILImage()(rec.squeeze(0).cpu())
+
+
+def main(progressive=False):
+    from checkpoints import PROGRESSIVE
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('input', type=Path, help='RGB image or .bin produced by this example')
+    parser.add_argument('--model', choices=CATALOG, default=PROGRESSIVE if progressive else DEFAULT)
+    parser.add_argument('--drop', type=int, nargs='+', default=[], help='One-based latent packet indices')
+    parser.add_argument('--output', type=Path, default=Path('outputs/progressive' if progressive else 'outputs/demo'))
+    parser.add_argument('--device', choices=['cpu', 'cuda'], default='cuda' if torch.cuda.is_available() else 'cpu')
+    parser.add_argument('--max_packet_length', type=int, default=900)
+    args = parser.parse_args()
     torch.set_num_threads(1)
-    if config['encode'] == True:
-        encode(config)
-    if config['decode'] == True:
-        decode(config)
-    psnr = compute_psnr(config['image'], config['decode_output'])
-    print(f"PSNR: {psnr:.3f}")
+    compressai.set_entropy_coder('ans')
+    args.output.mkdir(exist_ok=True, parents=True)
+    original = None
+    if args.input.suffix.lower() == '.bin':
+        name, size, shape, packets = unpack(args.input.read_bytes())
+        net = load_model(name, args.device)
+    else:
+        original = Image.open(args.input).convert('RGB')
+        net = load_model(args.model, args.device)
+        bitstream = args.output / 'stream.bin'
+        bitstream.write_bytes(encode(net, args.model, original, args.max_packet_length))
+        name, size, shape, packets = unpack(bitstream.read_bytes())
+    total = len(packets) - 1
+    if progressive and spec(name)[0] != 'LRLICWProg':
+        parser.error('Use an LRLICWProg checkpoint for progressive decoding')
+    if any(i < 1 or i > total for i in args.drop):
+        parser.error(f'Valid packet numbers: 1..{total}; the hyperprior is always protected')
+    print(f'{name}: {total} latent packets, dropped: {args.drop}')
+    steps = sorted({max(1, round(total*f)) for f in (0.1, 0.25, 0.5, 0.75, 1)}) if progressive else [total]
+    for k in steps:
+        prefix = packets[:k] + packets[-1:]
+        rec = decode(net, name, size, shape, prefix, args.drop)
+        target = args.output / (f'prefix_{k:03}.png' if progressive else 'reconstruction.png')
+        rec.save(target)
+        bpp = serialized_bitstream_bytes(size, shape, prefix) * 8 / (size[0]*size[1])
+        metric = f' | {compute_psnr_pil(original, rec):.3f} dB' if original else ''
+        print(f'{target} | {k}/{total} | {bpp:.4f} bpp{metric}')
 
-def compute_psnr(Imagepath1, Imagepath2):
-    img1 = np.array(Image.open(Imagepath1))
-    img2 = np.array(Image.open(Imagepath2))
-    mse = np.mean((img1 / 255.0 - img2 / 255.0) ** 2)
-    if mse < 1.0e-10:
-        return 100
-    PIXEL_MAX = 1
-    return 20 * math.log10(PIXEL_MAX / math.sqrt(mse))
 
-if __name__ == "__main__":
-    torch.backends.cudnn.deterministic = True
-    model_ids = {k: i for i, k in enumerate(models.keys())}
-
-    metric_ids = {"mse": 0, "ms-ssim": 1}
-
-    main(sys.argv[1:])
+if __name__ == '__main__':
+    main()

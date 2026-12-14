@@ -31,19 +31,19 @@ class HelloWorld(Application):
         Initialization method.
         """
         self.__node_id = node_id
-        print '[node %d] initialize' % self.__node_id
+        print('[node %d] initialize' % self.__node_id)
 
     def finalize(self, shared):
         """
         Finalization method.
         """
-        print '[node %d] finalize' % self.__node_id
+        print('[node %d] finalize' % self.__node_id)
 
     def failure(self, time, shared):
         """
         This method is called only if the node crashes.
         """
-        print ('[node %d] failure @ (%d, %2f)'
+        print(('[node %d] failure @ (%d, %2f)')
                % (self.__node_id, time[0], time[1]))
 
     def main(self, time, communication, neighbors, shared):
@@ -56,5 +56,5 @@ class HelloWorld(Application):
             msg = communication.receive()
             if msg is None:
                 break
-            print ('[node %d] message from node %d: "%s"'
+            print(('[node %d] message from node %d: "%s"')
                    % (self.__node_id, msg[0], msg[1]))

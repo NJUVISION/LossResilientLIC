@@ -114,7 +114,7 @@ class Sim2Net(object):
         """
         try:
             return configuration[name]
-        except KeyError, err:
+        except KeyError as err:
             self.__report_error('element', err)
 
     def __get_arguments(self, name, configuration):
@@ -125,7 +125,7 @@ class Sim2Net(object):
                 return configuration[name][1]
             else:
                 return dict()
-        except KeyError, err:
+        except KeyError as err:
             self.__report_error('element', err)
 
     def __get_element(self, name, configuration, environment, number=None):
@@ -140,7 +140,7 @@ class Sim2Net(object):
         try:
             for marg in marguments:
                 arguments[marg] = environment[marg]
-        except KeyError, err:
+        except KeyError as err:
             self.__report_error('argument', '%s for element "%s"'
                                 % (err, name))
         if number == 1:

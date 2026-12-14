@@ -1,0 +1,38 @@
+seed: 1
+startepoch: 0
+metric: mse
+cuda: True
+learning_rate: 0.0001
+aux_learning_rate: 0.001
+lr_factor: 0.5
+lr_patience: 15
+min_lr: 0.00001
+clip_max_norm: 1
+lmbda: 0.0035 # quality 2
+lambda_min: 0.0010
+lambda_max: 0.0035
+
+model: LRLICWProg
+
+progressiveness: True
+progressiveness_range: [0, 1.0]
+
+loss_packet: True
+packet_method: gilbert
+
+# data options
+trainset: ./data/Flicker2W
+kodak_dir: ./data/Kodak
+batchsize: 16
+batchsize_test: 1
+patchsize: 256
+worker_num: 8
+epochs: 200
+save_path: ./checkpoints/LRLICWProg_GE_q2/checkpoint.pth.tar
+best_save_path: ./checkpoints/LRLICWProg_GE_q2/best.pth.tar
+tb_log_dir: ./runs/LRLICWProg_GE_q2
+checkpoint: False
+save: True
+
+N: 128
+M: 192

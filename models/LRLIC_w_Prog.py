@@ -24,19 +24,13 @@ from .base import (
 from .utils import conv, deconv
 import random
 from sim2net.packet_loss.gilbert_elliott import GilbertElliott
-from utils import get_config
 from scipy.optimize import curve_fit
 
 dataset_total_packet = 0
-batch_test_config_path = "./codec_config.yaml"
-config = get_config(batch_test_config_path )
-print(f"config from {batch_test_config_path} ", __file__)
-with open(config["channel"], 'r') as f:
-    gilbert_channel = f.read()
-    gilbert_channel = eval(gilbert_channel)
-
-
+# No simulated loss until the caller supplies a trace.
+gilbert_channel = None
 packet_offset = 0
+
 def exp_decay(x, a, b, c):
     return a * np.exp(-b * x) + c
 
@@ -177,6 +171,7 @@ class LRLICWProg(ScaleHyperprior):
         self.p_latent = None
 
         self.loss_packet = config['loss_packet']
+        self.packet_method = config.get('packet_method', 'gilbert')
 
         self.g_conv_s = nn.Sequential(
             conv(M , 64, stride=1, kernel_size=3),
@@ -231,10 +226,9 @@ class LRLICWProg(ScaleHyperprior):
                 pass
             else:
                 p = int(p * data.shape[1])
-                replace_tensor = torch.rand(data.shape[1] - p - 1, data.shape[2], data.shape[3]).fill_(0)
-
-                if replace_tensor.shape[0] > 0:
-                    temp_data[i, -replace_tensor.shape[0]:, :, :] = replace_tensor
+                drop_channels = data.shape[1] - p - 1
+                if drop_channels > 0:
+                    temp_data[i, -drop_channels:, :, :] = 0
         if not self.p_latent:
             return self.save_p, temp_data
         else:
@@ -254,10 +248,9 @@ class LRLICWProg(ScaleHyperprior):
 
             else:
                 p = int(p * data.shape[1])
-                replace_tensor = torch.rand(data.shape[1] - p - 1, data.shape[2], data.shape[3]).fill_(0)
-
-                if replace_tensor.shape[0] > 0:
-                    temp_data[i, -replace_tensor.shape[0]:, :, :] = replace_tensor
+                drop_channels = data.shape[1] - p - 1
+                if drop_channels > 0:
+                    temp_data[i, -drop_channels:, :, :] = 0
 
         return temp_data
 
@@ -265,7 +258,7 @@ class LRLICWProg(ScaleHyperprior):
         temp_data = likelihood.clone()
         temp_data = torch.where(
             replace == 0.0,
-            torch.cuda.FloatTensor([1.0])[0],
+            torch.tensor(1.0, device=likelihood.device, dtype=likelihood.dtype),
             likelihood,
         )
         return temp_data
@@ -298,7 +291,7 @@ class LRLICWProg(ScaleHyperprior):
 
 
 
-    def forward(self, x):
+    def forward(self, x, force_no_loss=False):
         y = self.g_a(x)
         # 重排列y
         y_copy = y.clone()
@@ -311,6 +304,7 @@ class LRLICWProg(ScaleHyperprior):
 
         z = self.h_a(y)
 
+        save_p = 1.0
         if self.progressiveness:
             save_p, y = self.rate_less_latent(y)
             z = self.rate_less_hyper_latent(z)
@@ -325,12 +319,19 @@ class LRLICWProg(ScaleHyperprior):
             z_likelihoods = self.drop_zeros_likelihood(z_likelihoods, z)
 
         if self.loss_packet:
-            y_hat_random_zero = torch.zeros_like(y_hat)
-            batch_mask = torch.ones(y_hat.shape[0], y_hat.shape[1]).to(y_hat.device)
-            for i in range(y_hat.shape[0]):
-                # y_hat_random_zero[i, :, :, :], mask = self.random_channel_zeroing_prog(save_p[i], y_hat[i, :, :, :])
-                y_hat_random_zero[i, :, :, :], mask = Gilbert_Elliott_Channel_Zeroing(save_p[i], y_hat[i, :, :, :])
-                batch_mask[i, :] = mask
+            if force_no_loss:
+                y_hat_random_zero = y_hat.clone()
+                batch_mask = torch.ones(y_hat.shape[0], y_hat.shape[1], device=y_hat.device)
+            else:
+                y_hat_random_zero = torch.zeros_like(y_hat)
+                batch_mask = torch.ones(y_hat.shape[0], y_hat.shape[1], device=y_hat.device)
+                for i in range(y_hat.shape[0]):
+                    cur_p = save_p[i] if isinstance(save_p, list) else save_p
+                    if self.packet_method == "uniform":
+                        y_hat_random_zero[i, :, :, :], mask = self.random_channel_zeroing_prog(cur_p, y_hat[i, :, :, :])
+                    else:
+                        y_hat_random_zero[i, :, :, :], mask = Gilbert_Elliott_Channel_Zeroing(cur_p, y_hat[i, :, :, :])
+                    batch_mask[i, :] = mask
             batch_mask = batch_mask.unsqueeze(2).unsqueeze(3).expand(y_hat.shape[0], y_hat.shape[1], y_hat.shape[2], y_hat.shape[3]).clone()
             batch_mask_copy = batch_mask.clone()
             batch_mask_chunk = batch_mask_copy.chunk(self.M // 4, dim=1)
@@ -438,6 +439,9 @@ class LRLICWProg(ScaleHyperprior):
         return {"x_hat": x_hat}
 
     def get_template_channel_bytes(self, y, index, means, q, max_packet_length):
+        # The training distribution is not a fourth rate level.
+        if q in (4, 5, 6):
+            q -= 3
         template_channel_bytes = []
         if q == 1:
             zero_info_channel = 48
@@ -446,15 +450,6 @@ class LRLICWProg(ScaleHyperprior):
             zero_info_channel = 60
             template_channel_index = [0, 4, 8,  36, 56]
         elif q == 3:
-            zero_info_channel = 76
-            template_channel_index = [0, 4, 8, 36, 72]
-        elif q == 4:
-            zero_info_channel = 48
-            template_channel_index = [0, 4, 8, 16, 36, 44]
-        elif q == 5:
-            zero_info_channel = 68
-            template_channel_index = [0, 4, 8, 36, 56, 60]
-        elif q == 6:
             zero_info_channel = 76
             template_channel_index = [0, 4, 8, 36, 72]
         else:
@@ -484,7 +479,6 @@ class LRLICWProg(ScaleHyperprior):
                 current_packet_length = channel_lengths[i]
             if i == list_len - 1:
                 packet_channel_combination.append(channel_combination)
-        print(len(packet_channel_combination), "estimate packet")
         global dataset_total_packet
         dataset_total_packet += len(packet_channel_combination)
         return packet_channel_combination
@@ -504,7 +498,9 @@ class LRLICWProg(ScaleHyperprior):
             temp_packet_string = self.gaussian_conditional.compress(y[:, start_channel:start_channel + count_channel, :, :],
                                                indexes[:, start_channel:start_channel + count_channel, :, :],
                                                means=means_hat[:, start_channel:start_channel + count_channel, :, :])[0]
-            while (len(temp_packet_string) > max_packet_length - 4):
+            while len(temp_packet_string) > max_packet_length - 4:
+                if count_channel == 1:
+                    raise ValueError("Single channel exceeds the packet budget; increase max_packet_length")
                 count_channel = math.ceil(count_channel / 2)
                 packet_channel_combination.insert(idx + 1, one_packet_channel[count_channel:])
                 one_packet_channel = one_packet_channel[:count_channel]
@@ -520,8 +516,6 @@ class LRLICWProg(ScaleHyperprior):
             one_packet_string += temp_packet_string
             packets.append([one_packet_string])
 
-        print(packet_channel_combination)
-        print(len(packets), "True packets")
         return packets
 
     def compress_packets(self, x, max_packet_length, quality):
@@ -574,7 +568,7 @@ class LRLICWProg(ScaleHyperprior):
                 start_channel = int.from_bytes(one_packet[0:1], byteorder='big')
                 count_channel = int.from_bytes(one_packet[1:2], byteorder='big')
                 one_packet = one_packet[2:]
-                if gilbert_channel[packet_offset] != 1:
+                if gilbert_channel is None or gilbert_channel[packet_offset] != 1:
                     channel_data = self.gaussian_conditional.decompress([one_packet],
                                                                         indexes[:, start_channel:start_channel+count_channel , :, :],
                                                                             means=means_hat[:, start_channel:start_channel+count_channel, :, :])

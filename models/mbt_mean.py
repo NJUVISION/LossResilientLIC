@@ -20,16 +20,12 @@ from .base import (
     get_scale_table,
 )
 from .utils import conv, deconv
-from utils import get_config
 
 dataset_total_packet = 0
-batch_test_config_path = "codec_config.yaml"
-config = get_config(batch_test_config_path )
-# print(f"config from {batch_test_config_path} ", __file__)
-with open(config["channel"], 'r') as f:
-    gilbert_channel = f.read()
-    gilbert_channel = eval(gilbert_channel)
+# No simulated loss until the caller supplies a trace.
+gilbert_channel = None
 packet_offset = 0
+
 def exp_decay(x, a, b, c):
     return a * np.exp(-b * x) + c
 
@@ -366,7 +362,7 @@ class MeanScaleHyperprior(ScaleHyperprior):
                 start_channel = int.from_bytes(one_packet[0:1], byteorder='big')
                 count_channel = int.from_bytes(one_packet[1:2], byteorder='big')
                 one_packet = one_packet[2:]
-                if gilbert_channel[packet_offset] != 1:
+                if gilbert_channel is None or gilbert_channel[packet_offset] != 1:
                     channel_data = self.gaussian_conditional.decompress([one_packet],
                                                                         indexes[:, start_channel:start_channel+count_channel , :, :],
                                                                             means=means_hat[:, start_channel:start_channel+count_channel, :, :])

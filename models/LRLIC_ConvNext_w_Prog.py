@@ -23,15 +23,13 @@ from .base import (
 from .utils import conv, deconv
 import random
 from sim2net.packet_loss.gilbert_elliott import GilbertElliott
-from utils import get_config
 from scipy.optimize import curve_fit
 
 dataset_total_packet = 0
-config = get_config("codec_config.yaml")
-with open(config["channel"], 'r') as f:
-    gilbert_channel = f.read()
-    gilbert_channel = eval(gilbert_channel)
+# No simulated loss until the caller supplies a trace.
+gilbert_channel = None
 packet_offset = 0
+
 def exp_decay(x, a, b, c):
     return a * np.exp(-b * x) + c
 
@@ -654,7 +652,7 @@ class LRLICConvNextWProg(ScaleHyperprior):
                 start_channel = int.from_bytes(one_packet[0:1], byteorder='big')
                 count_channel = int.from_bytes(one_packet[1:2], byteorder='big')
                 one_packet = one_packet[2:]
-                if gilbert_channel[packet_offset] != 1:
+                if gilbert_channel is None or gilbert_channel[packet_offset] != 1:
                     channel_data = self.gaussian_conditional.decompress([one_packet],
                                                                         indexes[:, start_channel:start_channel+count_channel , :, :],
                                                                             means=means_hat[:, start_channel:start_channel+count_channel, :, :])

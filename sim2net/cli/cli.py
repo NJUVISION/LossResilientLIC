@@ -134,7 +134,7 @@ def main():
         exit(__POSIX_EXIT_FAILURE)
     args = parser.parse_args()
     if args.description:
-        print __DESCRIPTION
+        print(__DESCRIPTION)
         exit(__POSIX_EXIT_SUCCESS)
     if args.initialize:
         try:
@@ -144,20 +144,20 @@ def main():
             copy(join(base_path, '_application_template.py'),
                  join(vars(args)['initialize'][0], 'application.py'))
             exit(__POSIX_EXIT_SUCCESS)
-        except Exception, err:
-            print '***  [sim2net] CRITICAL - cannot write the files:\n'
+        except Exception as err:
+            print('***  [sim2net] CRITICAL - cannot write the files:\n')
             if __debug__:
                 print_exc(file=stdout)
             else:
-                print err
+                print(err)
             exit(__POSIX_EXIT_FAILURE)
     if args.version:
-        print get_version()
+        print(get_version())
         exit(__POSIX_EXIT_SUCCESS)
     if vars(args)['configuration'] is None \
             or vars(args)['application'] is None:
         parser.print_usage()
-        print 'sim2net: error: expected two arguments'
+        print('sim2net: error: expected two arguments')
         exit(__POSIX_EXIT_FAILURE)
     try:
         configuration = dict()
@@ -165,21 +165,21 @@ def main():
         sim2net = Sim2Net(configuration, vars(args)['application'])
         args = None
         configuration = None
-    except Exception, err:
-        print '***  [sim2net] CRITICAL - cannot initialize the simulator:\n'
+    except Exception as err:
+        print('***  [sim2net] CRITICAL - cannot initialize the simulator:\n')
         if __debug__:
             print_exc(file=stdout)
         else:
-            print err
+            print(err)
         exit(__POSIX_EXIT_FAILURE)
     try:
         sim2net.run()
-    except Exception, err:
-        print '***  [sim2net] CRITICAL - cannot continue:\n'
+    except Exception as err:
+        print('***  [sim2net] CRITICAL - cannot continue:\n')
         if __debug__:
             print_exc(file=stdout)
         else:
-            print err
+            print(err)
         exit(__POSIX_EXIT_FAILURE)
     exit(__POSIX_EXIT_SUCCESS)
 

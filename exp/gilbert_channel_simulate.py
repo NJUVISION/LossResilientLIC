@@ -1,3 +1,5 @@
+from pathlib import Path
+import json
 from sim2net.packet_loss.gilbert_elliott import GilbertElliott
 
 prhks = [
@@ -15,7 +17,8 @@ def generate_txt(prhk, pe, time):
     for i in range(dataset_total_packet):
         pl = int(ge.packet_loss())
         gilbert_channel.append(pl)
-    out_path = './gilbert_channel/' + pe + '/channel' + str(time) + '.txt'
+    out_path = Path(__file__).parent / 'gilbert_channel' / pe / f'channel{time}.txt'
+    out_path.parent.mkdir(parents=True, exist_ok=True)
     with open(out_path, 'w') as f:
         f.write(str(gilbert_channel))
 
@@ -28,9 +31,8 @@ for i in range(len(prhks)):
         generate_txt(prhks[i], str(target_pr[i]), j)
 
 # check Pe
-with open("./gilbert_channel/10/channel2.txt", 'r') as f:
-    gilbert_channel = f.read()
-    gilbert_channel = eval(gilbert_channel)
+with open(Path(__file__).parent / 'gilbert_channel/15/channel2.txt') as f:
+    gilbert_channel = json.load(f)
 cout_0 = 0
 cout_1 = 0
 for i in gilbert_channel[:600]:

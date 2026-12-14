@@ -1,3 +1,4 @@
+import os
 import yaml
 import torch
 import shutil
@@ -18,8 +19,12 @@ class AverageMeter:
         self.avg = self.sum / self.count
 
 def save_checkpoint(state, is_best, filename="checkpoint.pth.tar", bestname="checkpoint_best_loss.pth.tar"):
+    if os.path.dirname(filename):
+        os.makedirs(os.path.dirname(filename), exist_ok=True)
     torch.save(state, filename)
     if is_best:
+        if os.path.dirname(bestname):
+            os.makedirs(os.path.dirname(bestname), exist_ok=True)
         shutil.copyfile(filename, bestname)
 
 def get_config(config_path):

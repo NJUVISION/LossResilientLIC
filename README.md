@@ -1,18 +1,70 @@
 # LossResilientLIC
 
-An implementation of "[Towards Loss-Resilient Image Coding for Unstable Satellite Networks](https://arxiv.org/abs/2501.11263)" (**AAAI 2025 Oral**).
+**[Towards Loss-Resilient Image Coding for Unstable Satellite Networks](https://arxiv.org/abs/2501.11263) · AAAI 2025 Oral**
 
-------
+We provide the official implementation and pretrained models for LossResilientLIC. Our encoder distributes image information across channels using Spatial-Channel Rearrangement (SCR). At the decoder, Mask Conditional Aggregation (MCA) helps reconstruct the image when packets are lost.
 
-## Abstract
+## Pretrained models
 
-Our method builds on the channel-wise progressive coding framework, incorporating Spatial-Channel Rearrangement (SCR) on the encoder side and Mask Conditional Aggregation (MCA) on the decoder side to improve reconstruction quality with unpredictable errors. By integrating the Gilbert-Elliot model into the training process, we enhance the model’s ability to generalize in real-world network conditions.
+**We recommend [LRLICWoProg_GE_q3.pth.tar](https://github.com/NJUVISION/LossResilientLIC/releases/download/v1.0.0/LRLICWoProg_GE_q3.pth.tar) for packet loss experiments.** It is the default model for single-image inference and Kodak evaluation.
 
-------
+For progressive decoding, use [LRLICWProg_GE_q3](https://github.com/NJUVISION/LossResilientLIC/releases/download/v1.0.0/LRLICWProg_GE_q3.pth.tar). For lower bitrates, start with [LRLICWoProg_GE_q1](https://github.com/NJUVISION/LossResilientLIC/releases/download/v1.0.0/LRLICWoProg_GE_q1.pth.tar).
+
+[Model zoo](docs/models.md) · [Download all 12 models](https://github.com/NJUVISION/LossResilientLIC/releases/download/v1.0.0/LossResilientLIC-All.tar.gz) · [Training and evaluation](docs/reproduction.md)
+
+## Quick start
+
+We use Python 3.11, PyTorch 2.6.0 and CompressAI 1.2.8. Inference runs on CPU or CUDA.
+
+```bash
+git clone https://github.com/NJUVISION/LossResilientLIC.git
+cd LossResilientLIC
+python3.11 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python scripts/download_models.py
+```
+
+The download script verifies the recommended model and places it in `ckpts/`. For manual downloads, place the `.pth.tar` file in the same directory.
+
+### Simulate packet loss
+
+Replace `input.png` with a PNG or JPEG image. Encode it once, then decode the same bitstream with the first latent packet missing.
+
+```bash
+python codec.py input.png
+python codec.py outputs/demo/stream.bin --drop 1 --output outputs/loss
+```
+
+Compare `outputs/demo/reconstruction.png` with `outputs/loss/reconstruction.png`. Packet numbers start at 1. The hyperprior is transmitted separately and remains intact.
+
+### Progressive decoding
+
+Decode an image as more packets arrive. This example drops packets 3 and 6 of Kodak image 20.
+
+```bash
+python scripts/download_models.py --model LRLICWProg_GE_q3
+python progressive_test.py data/Kodak/kodim20.png --drop 3 6
+```
+
+The script saves successive reconstructions in `outputs/progressive/`. Omit `--drop 3 6` to receive every packet.
+
+## Training and evaluation
+
+To evaluate the default model, place `kodim01.png` through `kodim24.png` in `data/Kodak/` and run:
+
+```bash
+python eval_paper.py --kodak_dir data/Kodak
+```
+
+Results are saved to `outputs/LRLICWoProg_GE_q3.json`. To train and export a model, prepare Flicker2W as described in our [training guide](docs/reproduction.md) and select a [configuration](configs):
+
+```bash
+python train.py configs/LRLICWoProg_GE_q3.yaml
+python scripts/export_checkpoint.py configs/LRLICWoProg_GE_q3.yaml
+```
 
 ## Citation
-
-If you use this code in your research, please cite our paper:
 
 ```bibtex
 @inproceedings{sha2025towards,
@@ -26,70 +78,8 @@ If you use this code in your research, please cite our paper:
 }
 ```
 
-------
+## License and acknowledgements
 
-## Installation
+We release the code and pretrained models under the [BSD 3-Clause License](LICENSE).
 
-1. Clone the repo
-
-   ```bash
-   git clone https://github.com/NJUVISION/LossResilientLIC.git
-   cd LossResilientLIC
-   ```
-
-2. Install dependencies
-
-   ```bash
-   pip install compressai
-   pip install timm
-   ```
-
-### Training
-
-```bash
-python train.py train_config.yaml
-```
-
-### Evaluation
-
-```bash
-python eval_channel_packet.py
-```
-
-### Progressive Inference
-
-```bash
-python progressive_test.py 
-```
-
-------
-
-## Directory Structure
-
-```text
-├── bin/                # Compressed bit stream
-├── exp/                # Organized network data
-├── losses/                # RD loss
-├── models/                 # Model definitions
-├── rec_img/                # Decompressed images
-├── sim2net/                 # Simple Network Simulator
-├── train.py                # Training entrypoint
-├── eval_channel_packet.py             # Evaluation entrypoint with packet
-├── codec.py            # Real inference Codec
-├── train_config.yaml            # Training config
-├── codec_config.yaml            # Real inference Codec config
-├── progressive_test.py        # Progressive inference entrypoint
-└── README.md
-```
-
-------
-
-## License
-
-BSD 3-Clause Clear License
-
-------
-
-## Acknowledgements
-
-This work builds upon the [CompressAI](https://github.com/InterDigitalInc/CompressAI?tab=readme-ov-file), [sim2net](https://github.com/mkalewski/sim2net) and [ProgDTD](https://github.com/ds-kiel/ProgDTD).
+This work builds on [CompressAI](https://github.com/InterDigitalInc/CompressAI), [sim2net](https://github.com/mkalewski/sim2net) and [ProgDTD](https://github.com/ds-kiel/ProgDTD). Third-party components retain their original notices.
