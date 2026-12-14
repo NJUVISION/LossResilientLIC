@@ -14,9 +14,9 @@ For progressive decoding, use [LRLICWProg_GE_q3](https://github.com/NJUVISION/Lo
 
 ## Kodak results
 
-We compare `LRLICWoProg_GE_q3` with the highest-rate **Ours** results in [Table 1 of our paper](https://arxiv.org/pdf/2501.11263v1#page=5). Each trial averages RGB PSNR over 24 Kodak images under uniform packet loss with a 900-byte packet budget.
+We compare the reported averages for **Ours** at the highest bitrate in [Table 1](https://arxiv.org/pdf/2501.11263v1#page=5) with example results from `LRLICWoProg_GE_q3` on 24 Kodak images under uniform packet loss (900-byte packet budget).
 
-| Packet loss | Paper (10-trial mean) | `LRLICWoProg_GE_q3` (1 trial) |
+| Packet loss | Paper | `LRLICWoProg_GE_q3` |
 |---:|---:|---:|
 | 5%  | 29.561 dB at 0.338 bpp | 29.594 dB at 0.342 bpp |
 | 10% | 28.801 dB at 0.342 bpp | 29.264 dB at 0.342 bpp |
