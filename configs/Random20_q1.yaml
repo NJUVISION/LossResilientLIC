@@ -1,0 +1,30 @@
+model: MeanScaleHyperprior
+N: 128
+M: 192
+progressiveness: false
+progressiveness_range: [0, 1.0]
+loss_packet: true
+packet_method: uniform
+loss_rates: [0.02, 0.06, 0.1, 0.14, 0.2]
+skip_probability: 0.5
+seed: 1
+metric: mse
+lmbda: 0.0018
+trainset: ./data/Flicker2W
+patchsize: 256
+batchsize: 16
+batchsize_test: 1
+worker_num: 6
+epochs: 200
+learning_rate: 0.0001
+aux_learning_rate: 0.001
+lr_factor: 0.5
+lr_patience: 15
+min_lr: 1.0e-05
+clip_max_norm: 1
+cuda: true
+save: true
+checkpoint: false
+save_path: outputs/Random20_q1/last.pth.tar
+best_save_path: outputs/Random20_q1/best.pth.tar
+tb_log_dir: outputs/Random20_q1/events

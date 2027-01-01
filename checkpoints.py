@@ -7,6 +7,9 @@ from urllib.request import urlopen
 
 ROOT = Path(__file__).resolve().parent / 'ckpts'
 BASE_URL = 'https://github.com/NJUVISION/LossResilientLIC/releases/download/v1.0.0'
+U20_URL = 'https://github.com/NJUVISION/LossResilientLIC/releases/download/v1.1.0'
+U20_RATES = (0.02, 0.06, 0.10, 0.14, 0.20)
+PAIRED = {'U20': 'LRLICWoProg', 'Random20': 'MeanScaleHyperprior'}
 DEFAULT = 'LRLICWoProg_GE_q3'
 PROGRESSIVE = 'LRLICWProg_GE_q3'
 SUFFIX = '.pth.tar'
@@ -24,6 +27,11 @@ def verify(name, path):
         raise ValueError(f'SHA-256 mismatch for {path}. Check the release version and file.')
 
 
+def download_url(name):
+    base = U20_URL if spec(name)[1] in PAIRED else BASE_URL
+    return f'{base}/{name}{SUFFIX}'
+
+
 def fetch(name, source=None, dest=ROOT):
     filename = name + SUFFIX
     path = dest / filename
@@ -33,7 +41,7 @@ def fetch(name, source=None, dest=ROOT):
     dest.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=dest) as tmp:
         partial = Path(tmp) / filename
-        stream = (source / filename).open('rb') if source else urlopen(f'{BASE_URL}/{filename}', timeout=120)
+        stream = (source / filename).open('rb') if source else urlopen(download_url(name), timeout=120)
         with stream, partial.open('wb') as out:
             shutil.copyfileobj(stream, out)
         verify(name, partial)
@@ -44,5 +52,8 @@ def fetch(name, source=None, dest=ROOT):
 def spec(name):
     if name not in CATALOG:
         raise ValueError(f'Unknown checkpoint: {name}')
-    model, method, level = name.split('_')
+    prefix, level = name.rsplit('_', 1)
+    if prefix in PAIRED:
+        return PAIRED[prefix], prefix, int(level[1:])
+    model, method = prefix.split('_')
     return model, method, int(level[1:])

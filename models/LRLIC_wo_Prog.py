@@ -22,6 +22,7 @@ from .base import (
 )
 from .utils import conv, deconv
 import random
+from .channel_loss import mask_channels
 from sim2net.packet_loss.gilbert_elliott import GilbertElliott
 from scipy.optimize import curve_fit
 dataset_total_packet = 0
@@ -165,6 +166,8 @@ class LRLICWoProg(ScaleHyperprior):
 
         self.loss_packet = config['loss_packet']
         self.packet_method = config.get('packet_method', 'uniform')
+        self.rates = config.get('loss_rates')
+        self.skip = config.get('skip_probability', 0.5)
 
         self.g_conv_s = nn.Sequential(
             conv(M , 64, stride=1, kernel_size=3),
@@ -335,6 +338,8 @@ class LRLICWoProg(ScaleHyperprior):
             if force_no_loss:
                 y_hat_random_zero = y_hat
                 batch_mask = torch.ones(y_hat.shape[0], y_hat.shape[1], device=y_hat.device)
+            elif self.rates and self.packet_method == 'uniform':
+                y_hat_random_zero, batch_mask = mask_channels(y_hat, self.rates, self.skip)
             else:
                 y_hat_random_zero = torch.zeros_like(y_hat)
                 batch_mask = torch.ones(y_hat.shape[0], y_hat.shape[1], device=y_hat.device)

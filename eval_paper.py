@@ -1,4 +1,5 @@
 import argparse
+import hashlib
 import copy
 import json
 import math
@@ -18,9 +19,10 @@ from torchvision.transforms import ToPILImage, ToTensor
 
 import models.LRLIC_w_Prog as lrlic_w_mod
 import models.LRLIC_wo_Prog as lrlic_wo_mod
+import models.mbt_mean as mbt_mod
 from checkpoints import CATALOG, DEFAULT, ROOT, SUFFIX, sha256, spec
 from ckpts import load_model
-from models.LRLIC_wo_Prog import LRLICWoProg
+from models.LRLIC_w_Prog import LRLICWProg
 from sim2net.packet_loss.gilbert_elliott import GilbertElliott
 from sim2net.utility.randomness import get_random_generator
 
@@ -86,9 +88,14 @@ def generate_ge_channels(prhk, num_trials=10, length=20000, base_seed=5000):
     return channels
 
 
+def module_for(name):
+    return {'LRLICWProg': lrlic_w_mod, 'LRLICWoProg': lrlic_wo_mod,
+            'MeanScaleHyperprior': mbt_mod}[spec(name)[0]]
+
+
 def safe_compress_packets(net, x, max_packet_length, quality, lrlic_mod):
     """Calls compress_packets; for LRLICWProg falls back to exact per-channel sizing if curve_fit fails."""
-    if isinstance(net, LRLICWoProg):
+    if not isinstance(net, LRLICWProg):
         return net.compress_packets(x, max_packet_length, quality)
     try:
         return net.compress_packets(x, max_packet_length, quality)
@@ -148,7 +155,7 @@ def main():
     device = torch.device(args.device)
     architecture, _, args.quality = spec(args.model)
     is_prog = architecture == 'LRLICWProg'
-    lrlic_mod = lrlic_w_mod if is_prog else lrlic_wo_mod
+    lrlic_mod = module_for(args.model)
     args.out_json = args.out_json or f'outputs/{args.model}.json'
     path = args.ckpt or ROOT / (args.model + SUFFIX)
     net = load_model(args.model, device, args.ckpt)
@@ -263,6 +270,9 @@ def main():
             "psnr_max": float(np.max(trial_psnrs)),
             "dec_time_ms": float(np.mean(dec_times_ms)),
             "trial_psnrs": trial_psnrs,
+            "trace_sha256": [hashlib.sha256(bytes(trace)).hexdigest() for trace in channel_list],
+            "loss_fraction": sum(sum(trace[:sum(packet_counts)]) for trace in channel_list)
+                             / (sum(packet_counts) * len(channel_list)),
         }
 
     results = {

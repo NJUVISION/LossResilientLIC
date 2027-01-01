@@ -18,7 +18,7 @@ def main():
         try:
             print('SHA-256 OK:', fetch(name, args.source))
         except (OSError, ValueError) as error:
-            parser.exit(1, f'{name}: {error}\nCheck v1.0.0 assets or use --source DIR.\n')
+            parser.exit(1, f'{name}: {error}\nCheck release assets or use --source DIR.\n')
 
 
 if __name__ == '__main__':

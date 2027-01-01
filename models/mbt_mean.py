@@ -20,6 +20,7 @@ from .base import (
     get_scale_table,
 )
 from .utils import conv, deconv
+from .channel_loss import mask_channels
 
 dataset_total_packet = 0
 # No simulated loss until the caller supplies a trace.
@@ -141,6 +142,8 @@ class MeanScaleHyperprior(ScaleHyperprior):
         self.p_latent = None
 
         self.loss_packet = config['loss_packet']
+        self.rates = config.get('loss_rates')
+        self.skip = config.get('skip_probability', 0.5)
 
         self.h_a = nn.Sequential(
             conv(M, N, stride=1, kernel_size=3),
@@ -217,7 +220,7 @@ class MeanScaleHyperprior(ScaleHyperprior):
         return temp_data
 
 
-    def forward(self, x):
+    def forward(self, x, force_no_loss=False):
         y = self.g_a(x)
         z = self.h_a(y)
         z_hat, z_likelihoods = self.entropy_bottleneck(z)
@@ -227,6 +230,8 @@ class MeanScaleHyperprior(ScaleHyperprior):
         if self.progressiveness:
             y_likelihoods = self.drop_zeros_likelihood(y_likelihoods, y)
             z_likelihoods = self.drop_zeros_likelihood(z_likelihoods, z)
+        if self.loss_packet and self.rates and not force_no_loss:
+            y_hat, _ = mask_channels(y_hat, self.rates, self.skip)
         x_hat = self.g_s(y_hat)
 
         return {
@@ -277,7 +282,8 @@ class MeanScaleHyperprior(ScaleHyperprior):
         for i in range(y.shape[1]):
             ith_channel_string_length = len(self.gaussian_conditional.compress(y[:, i, :, :], index[:, i, :, :], means=means[:, i, :, :])[0])
             # print(ith_channel_string_length)
-            # assert ith_channel_string_length <= max_packet_length - 4
+            if ith_channel_string_length > max_packet_length - 4:
+                raise ValueError('Single channel exceeds the packet budget')
             y_fit.append(ith_channel_string_length)
         return np.array(y_fit, dtype=np.int32)
 
@@ -296,7 +302,6 @@ class MeanScaleHyperprior(ScaleHyperprior):
                 current_packet_length = channel_lengths[i]
             if i == list_len - 1:
                 packet_channel_combination.append(channel_combination)
-        print(len(packet_channel_combination), "estimate packet")
         global dataset_total_packet
         dataset_total_packet += len(packet_channel_combination)
         return packet_channel_combination
@@ -311,6 +316,8 @@ class MeanScaleHyperprior(ScaleHyperprior):
                                                indexes[:, start_channel:start_channel + count_channel, :, :],
                                                means=means_hat[:, start_channel:start_channel + count_channel, :, :])[0]
             while (len(temp_packet_string) > max_packet_length - 4):
+                if count_channel == 1:
+                    raise ValueError('Single channel exceeds the packet budget')
                 count_channel = math.ceil(count_channel / 2)
                 packet_channel_combination.insert(idx + 1, one_packet_channel[count_channel:])
                 one_packet_channel = one_packet_channel[:count_channel]
@@ -326,13 +333,11 @@ class MeanScaleHyperprior(ScaleHyperprior):
             one_packet_string += temp_packet_string
             packets.append([one_packet_string])
 
-        print(len(packets), "True packets")
         return packets
 
     def compress_packets(self, x, max_packet_length, quality):
         y = self.g_a(x)
         z = self.h_a(y)
-        print(f"keeping {int(self.p_latent * y.shape[1]) + 1} channel")
 
         z_strings = self.entropy_bottleneck.compress(z)
         z_hat = self.entropy_bottleneck.decompress(z_strings, z.size()[-2:])

@@ -3,7 +3,8 @@ from pathlib import Path
 
 import torch
 
-from checkpoints import DEFAULT, ROOT, SUFFIX, spec, verify
+from checkpoints import DEFAULT, PAIRED, ROOT, SUFFIX, U20_RATES, spec, verify
+from models.mbt_mean import MeanScaleHyperprior
 from models.LRLIC_w_Prog import LRLICWProg as Progressive
 from models.LRLIC_wo_Prog import LRLICWoProg as NonProgressive
 
@@ -19,11 +20,19 @@ def load_model(name=DEFAULT, device='cpu', checkpoint=None):
     progressive = model == 'LRLICWProg'
     config = dict(N=128, M=192, progressiveness=progressive, progressiveness_range=[0, 1.0],
                   loss_packet=True, packet_method='gilbert' if method == 'GE' else 'uniform')
-    for key, expected in [('model', model), ('packet_method', config['packet_method']),
-                          ('lmbda', (0.0018, 0.0035, 0.0067)[quality - 1])]:
+    metadata = dict(model=model, packet_method=config['packet_method'],
+                    lmbda=(0.0018, 0.0035, 0.0067)[quality - 1])
+    if method in PAIRED:
+        config.update(loss_rates=list(U20_RATES), skip_probability=0.5)
+        metadata.update(name=name, quality=quality, loss_rates=list(U20_RATES), skip_probability=0.5)
+    elif 'loss_rates' in state:
+        raise ValueError('Use the matching U20 or Random20 model name for this checkpoint')
+    for key, expected in metadata.items():
         if key in state and state[key] != expected:
             raise ValueError(f'{key} in {path} is inconsistent with {name}')
-    net = (Progressive if progressive else NonProgressive)(config)
+    cls = {'LRLICWProg': Progressive, 'LRLICWoProg': NonProgressive,
+           'MeanScaleHyperprior': MeanScaleHyperprior}[model]
+    net = cls(config)
     net.load_state_dict(state['state_dict'], strict=True)
     net.eval()
     net.update(force=True)

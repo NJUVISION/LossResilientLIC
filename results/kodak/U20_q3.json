@@ -1,0 +1,133 @@
+{
+  "ckpt": "U20_q3.pth.tar",
+  "release_sha256": "a79edb194d76e07f08e71f8d782482903bb253bccdff8898b20a31469315e760",
+  "epoch": 199,
+  "quality": 3,
+  "max_packet_length": 900,
+  "mean_bpp": 0.33946906195746523,
+  "mean_latent_packets": 21.541666666666668,
+  "dataset": "Kodak",
+  "images": 24,
+  "trials": 10,
+  "device": "cuda",
+  "torch": "2.6.0+cu124",
+  "compressai": "1.2.8",
+  "training_base_commit": "1c90cf88e063079ce0daa501fad086d2c4856f97",
+  "validation_loss": 1.3909949677810074,
+  "scenarios": {
+    "clean_0pct": {
+      "bpp": 0.33946906195746523,
+      "psnr_mean": 30.129999830965044,
+      "psnr_var": 0.0,
+      "psnr_min": 30.129999830965044,
+      "psnr_max": 30.129999830965044,
+      "trial_psnrs": [
+        30.129999830965044
+      ],
+      "loss_fraction": 0.0,
+      "trace_sha256": [
+        "28b4f41a7f3ee6d8cc87272db6e09c6d3566551fd4d18702b041a21658272a85"
+      ]
+    },
+    "uniform_5pct": {
+      "bpp": 0.33946906195746523,
+      "psnr_mean": 29.611249795656867,
+      "psnr_var": 0.008039054316556049,
+      "psnr_min": 29.499399669452558,
+      "psnr_max": 29.786794768770033,
+      "trial_psnrs": [
+        29.786794768770033,
+        29.512887574992458,
+        29.612893957284513,
+        29.647571434439982,
+        29.719748314634785,
+        29.621542090635312,
+        29.51340421975691,
+        29.499399669452558,
+        29.552644259898084,
+        29.645611666704042
+      ],
+      "loss_fraction": 0.05067698259187621,
+      "trace_sha256": [
+        "3a223297836e1615512a4b8dc005edc9d172384c0ab089a246df408543b955d1",
+        "5a83d9819f1a2745bf75759b02d5f17318585037da247a38b2ab5a61175ddbc7",
+        "a8b834c038d5632a40642711ac8edc3e16512ace31a15079790392613a77c0e1",
+        "2f7f581c65e89ceb82e59161c2c3a963182ab2e152c67de550e5a4ee87a0d5c6",
+        "40a5b71059d3a977513b8d8cac6fef0b60ea2bf4d0f94f103c6c85f2936936d5",
+        "4a10d3c4427bab17102cbacf42baaed9fc3eb6f3f5396c85f4945091ecfcfee5",
+        "ea90b39fe8c59d345f40404fce3162c85dc4ece24b0a4a0dce7f85551756c8cc",
+        "0b36974da39f70d83e62002e1cdbd1355892858c5c1cb40885c57835052a9705",
+        "759f7bb4aaa048cdc1bf4ffcec497373dafc49a9086bd9751721fc2651711f5e",
+        "cbc9bfb4acb6ed472a1b226fefe051c33b0aa87e7424f807ec4c33eedb06c398"
+      ]
+    },
+    "uniform_10pct": {
+      "bpp": 0.33946906195746523,
+      "psnr_mean": 29.093411564025928,
+      "psnr_var": 0.043417968040665327,
+      "psnr_min": 28.587703437732387,
+      "psnr_max": 29.37694848329842,
+      "trial_psnrs": [
+        29.188965361407686,
+        29.19287493978885,
+        28.587703437732387,
+        28.947625376228284,
+        28.96659336178403,
+        29.37694848329842,
+        29.235289660588364,
+        29.056595336743154,
+        29.16578361802064,
+        29.215736064667443
+      ],
+      "loss_fraction": 0.10038684719535783,
+      "trace_sha256": [
+        "b7bbbc43e6e87c93d8a3a8c6f49aa800af3b153beda6f64e96ab2a569929720f",
+        "98c2b3f2d72dcab3ff1f227d2de6ada6c6308a81d24844999c3ea5339a509b7d",
+        "0cecbbd0336cbb1583b76063910bbd62aab1a455e8fa769ca8d6df655ef86927",
+        "a75c4e270c87cfe41c89d6ecd1d6405a6d75e559dff1f6ee7eaff867eec95eb5",
+        "d17e08e9d7c8ae8107afeb1a39c2e24c0c078e2147ba83f8f7aa29b4e4aaad39",
+        "0d920be6d6d9ff438afe6c9f4dd4008b7ee8b03e671d1d21758fa2666f7f70e1",
+        "61b1aaffcf8a6c5a50e0416b09fe6f833b8dbfda93f7614679e0e50077aa51ec",
+        "e029659f0ceb2e3222b769e0a0944609380d2adf36ae23fd384581b0bec7d728",
+        "4214155fb58fb17c3f38c71d375c3a9fde8eb3d26355030446b11fc28331299f",
+        "d7dfe575069f232be3a73c6c513c33838caea2a1f515bb7ab7f041e07076affe"
+      ]
+    },
+    "uniform_20pct": {
+      "bpp": 0.33946906195746523,
+      "psnr_mean": 28.046821681811593,
+      "psnr_var": 0.009717725420951239,
+      "psnr_min": 27.88929521134934,
+      "psnr_max": 28.234531974429917,
+      "trial_psnrs": [
+        28.234531974429917,
+        28.0851643095836,
+        28.01033432690113,
+        28.135086018084525,
+        28.062091400437755,
+        27.98801244544521,
+        27.88929521134934,
+        27.972551596943845,
+        27.952503320608482,
+        28.138646214332113
+      ],
+      "loss_fraction": 0.197678916827853,
+      "trace_sha256": [
+        "c8ade506afe7f71f3a3ac8b52c91a05d7b3768fde175cbbc64a54cd2345c7052",
+        "a24040375c1e32105a2a58cdc748e8af01b176424c723f57d0895725d9279c06",
+        "fde1938a4d936928b9f423aa1ab2f3bac3d4ce2fa1e2ed7dd47fbc9bdcfc7cd4",
+        "caaf837456fe7c7fda7500f4dec1cf368c9868541deca07bec57ecc9fac278a2",
+        "fdffeb91431806ea3222f54e5325902ace56584db1d1e6b07bdc33ba48a23e31",
+        "cd86d8d3ad1b43019336619616a2ac00023212d6d2f2d19fd6d997804edece07",
+        "d677ab43c9ffb02ec77068873ce36cde520ffe5b2268bad2ec5ab9814b81c4bd",
+        "cac95ff11ebda15d97d2c100c2ae17a0a1afa41f2ca1b4468d10eac4ed578dad",
+        "e98dc6b91ccdb3a4953699b8ab06b9a04647ac199ad135a865ce3a262a62a675",
+        "58eec293c6b635eddcddf07c927378218a6164b152f26a3cad76344e5f50c67e"
+      ]
+    }
+  },
+  "training_resume": {
+    "completed_epochs": 21,
+    "seed": 100022
+  }
+}

@@ -391,6 +391,9 @@ def main(argv):
         raise ValueError(f"Model {config['model']} not defined.")
 
     net = net.to(device)
+    if config.get('loss_rates') and config['seed'] != 'None':
+        # Match the data and mask streams after initializing different architectures.
+        setup_seed(config['seed'])
 
     optimizer, aux_optimizer = configure_optimizers(net, config)
     lr_factor = config.get('lr_factor', 0.5)
@@ -428,7 +431,11 @@ def main(argv):
                 flush=True,
             )
         else:
-            best_loss = checkpoint.get("loss", float("inf"))
+            best_loss = checkpoint.get('best_loss', checkpoint.get('loss', float('inf')))
+            if 'best_loss' not in checkpoint and config.get('loss_rates') and os.path.isfile(config['best_save_path']):
+                winner = torch.load(config['best_save_path'], map_location='cpu', weights_only=True)
+                if winner['epoch'] < last_epoch:
+                    best_loss = min(best_loss, winner['loss'])
             optimizer.load_state_dict(checkpoint["optimizer"])
             aux_optimizer.load_state_dict(checkpoint["aux_optimizer"])
             lr_scheduler.load_state_dict(checkpoint["lr_scheduler"])
@@ -437,6 +444,8 @@ def main(argv):
     kodak_dir = config.get('kodak_dir', None)
 
     for epoch in range(last_epoch, config['epochs']):
+        if epoch == config.get('reseed_epoch'):
+            setup_seed(config['resume_seed'])
         print(f"=== Epoch {epoch}/{config['epochs']-1} | Learning rate: {optimizer.param_groups[0]['lr']} ===", flush=True)
         global_step = train_one_epoch(
             config['model'],
@@ -451,7 +460,10 @@ def main(argv):
             global_step=global_step,
         )
         loss = test_epoch(epoch, test_dataloader, net, criterion, writer=writer)
-        eval_kodak_and_log(epoch, kodak_dir, net, writer)
+        if not np.isfinite(loss):
+            raise RuntimeError('Non-finite validation loss')
+        if not config.get('loss_rates'):
+            eval_kodak_and_log(epoch, kodak_dir, net, writer)
         lr_scheduler.step(loss)
 
         is_best = loss < best_loss
@@ -463,6 +475,7 @@ def main(argv):
                     "epoch": epoch,
                     "state_dict": net.state_dict(),
                     "loss": loss,
+                    "best_loss": best_loss,
                     "optimizer": optimizer.state_dict(),
                     "aux_optimizer": aux_optimizer.state_dict(),
                     "lr_scheduler": lr_scheduler.state_dict(),

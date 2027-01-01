@@ -11,13 +11,18 @@ from torchvision.transforms import ToPILImage, ToTensor
 
 from checkpoints import CATALOG, DEFAULT, spec
 from ckpts import load_model
-from eval_paper import (compute_psnr_pil, crop, lrlic_w_mod, lrlic_wo_mod, pad,
+from eval_paper import (compute_psnr_pil, crop, module_for, pad,
                         safe_compress_packets, serialized_bitstream_bytes)
+
+# Existing v1.0.0 streams use architecture IDs 2 and 4, with GE codes 3..5.
+FAMILIES = {2: 'LRLICWoProg', 4: 'LRLICWProg', 5: 'U20', 6: 'Random20'}
 
 
 def pack(name, size, shape, packets):
     model, method, level = spec(name)
-    header = (4 if model == 'LRLICWProg' else 2, level - 1 + 3 * (method == 'GE'))
+    family = method if method in ('U20', 'Random20') else model
+    arch = next(k for k, value in FAMILIES.items() if value == family)
+    header = (arch, level - 1 + 3 * (method == 'GE'))
     data = bytearray(struct.pack('>2B5I', *header, *size, *shape, len(packets)))
     for payload, in packets:
         data.extend(struct.pack('>I', len(payload)))
@@ -28,12 +33,13 @@ def pack(name, size, shape, packets):
 def unpack(data):
     stream = BytesIO(data)
     arch, code, h, w, zh, zw, count = struct.unpack('>2B5I', stream.read(22))
-    if arch not in (2, 4) or code >= 6 or not 2 <= count <= 193:
+    if arch not in FAMILIES or code >= (6 if arch in (2, 4) else 3) or not 2 <= count <= 193:
         raise ValueError('Invalid LRLIC header')
     if not h or not w or (zh, zw) != (4*((h+255)//256), 4*((w+255)//256)):
         raise ValueError('Invalid image shape')
-    model = 'LRLICWProg' if arch == 4 else 'LRLICWoProg'
-    method = 'GE' if code >= 3 else 'U'
+    prefix = FAMILIES[arch]
+    if arch in (2, 4):
+        prefix += '_GE' if code >= 3 else '_U'
     packets = []
     for _ in range(count):
         length, = struct.unpack('>I', stream.read(4))
@@ -43,11 +49,7 @@ def unpack(data):
         packets.append([payload])
     if stream.read(1):
         raise ValueError('Trailing bytes')
-    return f'{model}_{method}_q{code%3+1}', (h, w), (zh, zw), packets
-
-
-def module_for(name):
-    return lrlic_w_mod if spec(name)[0] == 'LRLICWProg' else lrlic_wo_mod
+    return f'{prefix}_q{code%3+1}', (h, w), (zh, zw), packets
 
 
 @torch.no_grad()
